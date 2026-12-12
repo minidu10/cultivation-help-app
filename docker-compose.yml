@@ -174,7 +174,10 @@ services:
       # /etc/letsencrypt/live/localhost/ and refuses to start without one.
       DOMAIN: ${DOMAIN:-localhost}
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost/"]
+      # 127.0.0.1, not localhost: busybox resolves localhost to ::1 and nginx
+      # only listens on IPv4. Port 80 just redirects, so check the HTTPS site;
+      # the cert is for the domain, not the IP, hence --no-check-certificate.
+      test: ["CMD", "wget", "-q", "--spider", "--no-check-certificate", "https://127.0.0.1/"]
       interval: 30s
       timeout: 5s
       retries: 3
