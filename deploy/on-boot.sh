@@ -2,14 +2,15 @@
 #
 # Runs on every boot. Order matters:
 #
-#   1. DNS first  - the IP has just changed, so nothing else will resolve
-#   2. Start app  - pull the images CI published; nothing is ever built here
-#   3. Renew TLS  - only now, because the HTTP-01 challenge needs nginx running
+#   1. Start app  - pull the images CI published; nothing is ever built here
+#   2. Renew TLS  - only now, because the HTTP-01 challenge needs nginx running
 #                   to serve /.well-known/acme-challenge/
+#
+# The instance has an Elastic IP, so DNS never needs updating here.
 #
 # An expired certificate does not stop nginx from starting; it just serves an
 # invalid one. So even after months powered off, the box comes up and then
-# repairs its own certificate.
+# repairs its own certificate. While it runs, certbot's own timer renews.
 set -uo pipefail
 
 APP_DIR="${APP_DIR:-__APP_DIR__}"
@@ -18,15 +19,12 @@ cd "$APP_DIR" || exit 1
 echo "--- agromaster boot $(date -Is) ---"
 
 # 1 -----------------------------------------------------------------
-bash deploy/update-dns.sh || echo "boot: DNS update failed, continuing"
-
-# 2 -----------------------------------------------------------------
 # Pull first: CI deploys on push, but this covers a push that landed while the
 # instance was stopped, so the running version cannot drift behind main.
 docker compose pull --quiet || echo "boot: pull failed, starting existing images"
 docker compose up -d --remove-orphans
 
-# 3 -----------------------------------------------------------------
+# 2 -----------------------------------------------------------------
 DOMAIN=$(grep -E '^DOMAIN=' .env | cut -d= -f2-)
 WEBROOT="${CERTBOT_WEBROOT:-/var/www/certbot}"
 sudo mkdir -p "$WEBROOT"

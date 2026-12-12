@@ -72,8 +72,8 @@ flutter run                     # emulator → local backend at 10.0.2.2:8080
 Point it at another server with `--dart-define`:
 
 ```bash
-flutter run --dart-define=API_BASE_URL=https://agromaster.duckdns.org/api
-flutter build apk --release --dart-define=API_BASE_URL=https://agromaster.duckdns.org/api
+flutter run --dart-define=API_BASE_URL=https://agromaster.tech/api
+flutter build apk --release --dart-define=API_BASE_URL=https://agromaster.tech/api
 ```
 
 Debug builds allow plain HTTP so they can reach the local backend. Release

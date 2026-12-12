@@ -8,10 +8,7 @@ farmers, on the web and on Android. It tracks every crop from planting to harves
 records the costs against it and the revenue it produced, and answers the question
 that matters: **did this crop actually make money?**
 
-**Live demo:** https://agromaster.duckdns.org
-
-> Hosted on a free-tier EC2 instance that is powered off between demos. If the
-> link does not respond, the server is asleep — ask and it will be started.
+**Live demo:** https://agromaster.tech
 
 **Documentation:** [Deployment runbook](docs/DEPLOYMENT.md) ·
 [Mobile app](mobile-app/README.md) · [Technical Overview](docs/AgroMaster-Technical-Overview.pdf)
@@ -83,7 +80,7 @@ The parts of this build that were not obvious, and why they were done that way:
 | AI Service | FastAPI, Python 3.12, OpenAI-compatible API (chat and vision) |
 | Database | PostgreSQL (Neon) |
 | Testing | JUnit 5 and Testcontainers, JaCoCo · Vitest, Testing Library, MSW · pytest, ruff · flutter test |
-| Deployment | Docker Compose, AWS EC2, GitHub Actions, ghcr.io, Let's Encrypt, DuckDNS |
+| Deployment | Docker Compose, AWS EC2 (Elastic IP), GitHub Actions, ghcr.io, Let's Encrypt, Cloudflare |
 
 ---
 
@@ -368,16 +365,16 @@ cd cultivation-help-app && bash deploy/bootstrap.sh
 It creates swap, installs Docker, writes `.env`, issues a TLS certificate,
 pulls the images CI published and installs a boot service.
 
-The instance is designed to be **stopped between uses**. On each start the boot
-service updates DNS to the new public IP, starts the containers from prebuilt
-images, and renews the certificate if it is due — roughly 90 seconds, no manual
-steps. The database is on Neon, so nothing is lost while the server is off.
+The instance runs around the clock behind an Elastic IP, with Cloudflare in
+front for DNS, caching and DDoS protection. If it is ever restarted, the boot
+service starts the containers from prebuilt images and renews the certificate
+if it is due — roughly 90 seconds, no manual steps. The database is on Neon,
+so the server holds nothing that cannot be rebuilt.
 
 | Script | |
 |---|---|
 | `deploy/bootstrap.sh` | one-time server setup |
 | `deploy/on-boot.sh` | runs on every boot |
-| `deploy/update-dns.sh` | points DuckDNS at the current IP |
 | `deploy/agromaster.service` | systemd unit tying it together |
 
 ---
@@ -405,7 +402,7 @@ command that fails, so a release that does not come up healthy fails the job.
 
 | Secret | Value |
 |---|---|
-| `EC2_HOST` | The DuckDNS hostname — **not an IP**, which changes on every restart |
+| `EC2_HOST` | The instance's Elastic IP — **not the domain**, which resolves to Cloudflare's proxy and cannot carry SSH |
 | `EC2_SSH_KEY` | Full contents of the `.pem`, including the BEGIN and END lines |
 | `FIREBASE_API_KEY`, `FIREBASE_APP_ID`, `FIREBASE_SENDER_ID`, `FIREBASE_PROJECT_ID` | Optional. Built into the APK for push notifications; without them push is off |
 
@@ -443,14 +440,13 @@ docker compose down -v
 
 ## TLS renewal
 
-Handled by the boot service, not cron — a nightly cron job never fires on an
-instance that is powered off between demos.
+While the server runs, certbot's own systemd timer checks twice a day and
+renews through nginx's webroot, then reloads nginx. The boot service covers
+the other case: [`deploy/on-boot.sh`](deploy/on-boot.sh) runs on every start,
+in this order:
 
-[`deploy/on-boot.sh`](deploy/on-boot.sh) runs on every start, in this order:
-
-1. Update DuckDNS with the new public IP
-2. Start the containers
-3. Attempt `certbot renew`, then reload nginx if the certificate changed
+1. Start the containers
+2. Attempt `certbot renew`, then reload nginx if the certificate changed
 
 Renewal comes last because the HTTP-01 challenge needs nginx already serving
 port 80. An expired certificate does not stop nginx from starting, so even after

@@ -131,7 +131,7 @@ jobs:
           FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
         run: >-
           flutter build apk --release
-          --dart-define=API_BASE_URL=https://agromaster.duckdns.org/api
+          --dart-define=API_BASE_URL=https://agromaster.tech/api
           --dart-define=FIREBASE_API_KEY=$FIREBASE_API_KEY
           --dart-define=FIREBASE_APP_ID=$FIREBASE_APP_ID
           --dart-define=FIREBASE_SENDER_ID=$FIREBASE_SENDER_ID
@@ -189,7 +189,8 @@ jobs:
       - name: Pull and restart on the server
         uses: appleboy/ssh-action@v1
         with:
-          # Must be the DuckDNS name: the instance IP changes on every start.
+          # The instance's Elastic IP, not the domain: the domain resolves to
+          # Cloudflare's proxy, which does not carry SSH.
           host: ${{ secrets.EC2_HOST }}
           username: ubuntu
           key: ${{ secrets.EC2_SSH_KEY }}

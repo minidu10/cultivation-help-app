@@ -71,8 +71,7 @@ say "Configuration"
 if [ -f .env ]; then
     echo "    .env already present, leaving it alone"
 else
-    read -rp "    DuckDNS subdomain (the part before .duckdns.org): " DUCK_SUB
-    read -rp "    DuckDNS token: " DUCK_TOKEN
+    read -rp "    Domain (e.g. agromaster.tech, without www): " APP_DOMAIN
     read -rp "    Neon DB_URL: " DB_URL
     read -rp "    Neon DB_USERNAME: " DB_USERNAME
     read -rsp "    Neon DB_PASSWORD: " DB_PASSWORD; echo
@@ -86,7 +85,7 @@ else
 
     cat > .env <<ENVEOF
 COMPOSE_PROFILES=prod
-DOMAIN=${DUCK_SUB}.duckdns.org
+DOMAIN=${APP_DOMAIN}
 
 DB_URL=${DB_URL}
 DB_USERNAME=${DB_USERNAME}
@@ -116,18 +115,7 @@ OPENWEATHER_API_KEY=${OPENWEATHER_API_KEY}
 TZ=Asia/Colombo
 ENVEOF
     chmod 600 .env
-
-    # Read back by the boot script, which runs before .env is otherwise loaded.
-    sudo tee /etc/duckdns.conf >/dev/null <<DUCKEOF
-DUCKDNS_SUBDOMAIN=${DUCK_SUB}
-DUCKDNS_TOKEN=${DUCK_TOKEN}
-DUCKDNS_DOMAIN=${DUCK_SUB}.duckdns.org
-DUCKEOF
-    # Owned by the app user, not root: the boot service runs unprivileged and
-    # has to source this file.
-    sudo chown "$(id -un):$(id -gn)" /etc/duckdns.conf
-    sudo chmod 600 /etc/duckdns.conf
-    echo "    .env written (JWT secret generated), DuckDNS credentials stored"
+    echo "    .env written (JWT secret generated)"
 fi
 
 # shellcheck disable=SC1091
@@ -135,9 +123,22 @@ DOMAIN=$(grep -E '^DOMAIN=' .env | cut -d= -f2-)
 [ -n "$DOMAIN" ] || die "DOMAIN missing from .env"
 
 # ---------------------------------------------------------------- dns
-say "Point DuckDNS at this instance"
-sudo bash deploy/update-dns.sh
-sleep 5
+# Let's Encrypt checks the domain over plain HTTP, so both names must already
+# point here: A records for @ and www to the instance's Elastic IP, with
+# Cloudflare's proxy off (grey cloud) until the certificate is issued.
+say "Checking DNS for $DOMAIN"
+MY_IP=$(curl -sf https://checkip.amazonaws.com || true)
+for name in "$DOMAIN" "www.$DOMAIN"; do
+    RESOLVED=$(getent ahostsv4 "$name" | awk 'NR==1{print $1}')
+    if [ -z "$RESOLVED" ]; then
+        die "$name does not resolve yet. Add an A record to ${MY_IP:-the Elastic IP} and re-run."
+    elif [ -n "$MY_IP" ] && [ "$RESOLVED" != "$MY_IP" ]; then
+        warn "$name points to $RESOLVED, not this instance ($MY_IP)."
+        warn "If Cloudflare's proxy is on, turn it off until the certificate is issued."
+    else
+        echo "    $name -> $RESOLVED"
+    fi
+done
 
 # ---------------------------------------------------------------- certificate
 say "TLS certificate for $DOMAIN"
@@ -148,7 +149,7 @@ else
     read -rp "    Email for renewal notices: " LE_EMAIL
     # Standalone: nginx is not running yet, so port 80 is free.
     sudo certbot certonly --standalone --non-interactive --agree-tos \
-        -d "$DOMAIN" -m "$LE_EMAIL"
+        --cert-name "$DOMAIN" -d "$DOMAIN" -d "www.$DOMAIN" -m "$LE_EMAIL"
     echo "    issued"
 fi
 
@@ -172,6 +173,16 @@ sudo systemctl start agromaster.service
 sleep 20
 sg docker -c "docker compose ps" || docker compose ps
 
+# ---------------------------------------------------------------- renewal
+# The certificate was issued standalone because nginx was not running yet.
+# Now that nginx holds port 80, renewals must go through its webroot, or
+# certbot's twice-daily timer fails on an instance that is never rebooted.
+say "Certificate renewal through nginx"
+sudo certbot reconfigure --non-interactive --cert-name "$DOMAIN" \
+    --webroot -w "$WEBROOT" --deploy-hook \
+    "docker compose -f $APP_DIR/docker-compose.yml exec -T frontend nginx -s reload" \
+    || warn "Could not switch renewal to webroot; the boot script still renews on each start."
+
 cat <<DONE
 
   Done.  https://$DOMAIN
@@ -179,7 +190,12 @@ cat <<DONE
   If docker commands complain about permissions, log out and back in once -
   group membership only applies to new sessions.
 
-  Remaining manual step: add  https://$DOMAIN  to the Authorised JavaScript
-  origins of your Google OAuth client, or the sign-in button will not work.
+  Remaining manual steps:
+  - add  https://$DOMAIN  and  https://www.$DOMAIN  to the Authorised
+    JavaScript origins of your Google OAuth client, or the sign-in button
+    will not work;
+  - in Cloudflare, turn the proxy on (orange cloud) for both records and set
+    SSL/TLS to "Full (strict)". Leave "Always Use HTTPS" off: nginx already
+    redirects, and certificate renewal needs plain HTTP to reach it.
 
 DONE
