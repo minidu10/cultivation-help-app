@@ -323,6 +323,8 @@ checks the signature against IS's JWKS, the issuer, the audience and the expiry,
 then issues normal AgroMaster tokens. Nothing else in the app changes. The
 `@asgardeo/react` SDK loads in its own chunk, only when WSO2 is configured.
 
+<img src="docs/images/screenshots/wso2-login.png" alt="AgroMaster login page with Sign in with Google and Sign in with WSO2 buttons" width="420">
+
 **In the IS console** (`https://<is-host>/console`):
 
 1. **Applications → New Application → Single-Page Application**, named `AgroMaster`.
