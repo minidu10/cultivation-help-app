@@ -102,6 +102,16 @@ app:
     # Android/iOS OAuth client ids, comma-separated. ID tokens minted for
     # these are accepted too; the web client id above is always accepted.
     mobile-client-ids: ${GOOGLE_MOBILE_CLIENT_IDS:}
+  wso2:
+    # WSO2 Identity Server, e.g. https://localhost:9443. Blank base-url or
+    # client-id disables WSO2 sign-in; the button hides itself.
+    base-url: ${WSO2_BASE_URL:}
+    # Client ID of the Single-Page Application registered in the IS console.
+    client-id: ${WSO2_CLIENT_ID:}
+    # Blank derives them from base-url: {base}/oauth2/token and
+    # {base}/oauth2/jwks. Set them when the console's Info tab shows others.
+    issuer: ${WSO2_ISSUER:}
+    jwks-uri: ${WSO2_JWKS_URI:}
   verification:
     # A 6-digit code is only a million guesses, so it has to be short-lived,
     # attempt-limited and single-use.

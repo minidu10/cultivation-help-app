@@ -40,6 +40,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
         "/api/auth/reset-password", 10,
         "/api/auth/register", 5,
         "/api/auth/google", 10,
+        "/api/auth/wso2", 10,
         "/api/auth/refresh", 30);
 
     private static final String WEATHER_PREFIX = "/api/weather/";

@@ -3,6 +3,7 @@ import { Link, useNavigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import api from '../api/axios'
 import GoogleSignIn from '../components/GoogleSignIn'
+import Wso2SignIn from '../components/Wso2SignIn'
 import { AuthShell, StyledInput, Alert } from '../components/AuthUI'
 
 const linkStyle = { color: 'var(--accent-lime)', fontWeight: 600, textDecoration: 'none' }
@@ -54,6 +55,7 @@ export default function LoginPage() {
       </form>
 
       <GoogleSignIn onError={setError} text="signin_with" />
+      <Wso2SignIn onError={setError} />
     </AuthShell>
   )
 }

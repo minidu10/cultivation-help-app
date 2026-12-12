@@ -19,6 +19,7 @@ import com.cultivation.app.dto.RegisterRequest;
 import com.cultivation.app.dto.ResetPasswordRequest;
 import com.cultivation.app.dto.SendCodeRequest;
 import com.cultivation.app.dto.VerifyCodeRequest;
+import com.cultivation.app.dto.Wso2SignInRequest;
 import com.cultivation.app.entity.EmailVerification.Purpose;
 import com.cultivation.app.exception.ApiException;
 import com.cultivation.app.repository.UserRepository;
@@ -26,6 +27,7 @@ import com.cultivation.app.service.AuthTokenService;
 import com.cultivation.app.service.GoogleAuthService;
 import com.cultivation.app.service.UserService;
 import com.cultivation.app.service.VerificationService;
+import com.cultivation.app.service.Wso2AuthService;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -41,17 +43,20 @@ public class AuthController {
     private final UserService userService;
     private final VerificationService verificationService;
     private final GoogleAuthService googleAuthService;
+    private final Wso2AuthService wso2AuthService;
     private final AuthTokenService authTokenService;
     private final UserRepository userRepository;
 
     public AuthController(UserService userService,
                           VerificationService verificationService,
                           GoogleAuthService googleAuthService,
+                          Wso2AuthService wso2AuthService,
                           AuthTokenService authTokenService,
                           UserRepository userRepository) {
         this.userService = userService;
         this.verificationService = verificationService;
         this.googleAuthService = googleAuthService;
+        this.wso2AuthService = wso2AuthService;
         this.authTokenService = authTokenService;
         this.userRepository = userRepository;
     }
@@ -59,13 +64,22 @@ public class AuthController {
     @GetMapping("/config")
     @Operation(summary = "Public auth options the sign-in pages need")
     public ResponseEntity<AuthConfigResponse> config() {
-        return ResponseEntity.ok(new AuthConfigResponse(googleAuthService.getClientId()));
+        return ResponseEntity.ok(new AuthConfigResponse(
+            googleAuthService.getClientId(),
+            wso2AuthService.getBaseUrl(),
+            wso2AuthService.getClientId()));
     }
 
     @PostMapping("/google")
     @Operation(summary = "Sign in or register with a Google ID token")
     public ResponseEntity<AuthResponse> google(@Valid @RequestBody GoogleSignInRequest request) {
         return ResponseEntity.ok(googleAuthService.signIn(request.getCredential()));
+    }
+
+    @PostMapping("/wso2")
+    @Operation(summary = "Sign in or register with a WSO2 Identity Server ID token")
+    public ResponseEntity<AuthResponse> wso2(@Valid @RequestBody Wso2SignInRequest request) {
+        return ResponseEntity.ok(wso2AuthService.signIn(request.getIdToken()));
     }
 
     // ------------------------------------------------------------ registration

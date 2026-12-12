@@ -20,13 +20,18 @@ export const login = (email, password) =>
 export const logoutSession = (refreshToken) =>
   api.post('/auth/logout', { refreshToken })
 
-// Google Sign-In. The client id is served by the backend so the frontend
-// needs no build-time configuration.
+// Google and WSO2 sign-in. Their client ids are served by the backend so the
+// frontend needs no build-time configuration.
 export const getAuthConfig = () =>
   api.get('/auth/config')
 
 export const googleSignIn = (credential) =>
   api.post('/auth/google', { credential })
+
+// WSO2 Identity Server. The browser signs in at IS; the ID token it gets back
+// is exchanged here for normal AgroMaster tokens.
+export const wso2SignIn = (idToken) =>
+  api.post('/auth/wso2', { idToken })
 
 // Password reset uses the same code mechanism.
 export const requestPasswordReset = (email) =>
