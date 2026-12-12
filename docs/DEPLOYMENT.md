@@ -1,38 +1,35 @@
 # Deployment
 
-AgroMaster on a free-tier EC2 instance, powered off between demos.
+AgroMaster on one always-on EC2 instance with an Elastic IP, behind
+Cloudflare, at **https://agromaster.tech**.
 
-The database lives on Neon, off the instance, so **stopping the server loses no
-data**. The instance holds only the application.
+The database lives on Neon, off the instance, so the server holds only the
+application: it can be rebuilt from scratch with one script and lose nothing.
 
 ---
 
 ## Cost
 
-| | |
-|---|---|
-| t3.micro, 750 h/month | $0 |
-| 30 GB EBS | $0 |
-| Public IPv4, 750 h/month | $0 |
-| Elastic IP | not used — AWS bills for one attached to a *stopped* instance |
-| Neon, DuckDNS | $0 |
+Singapore (ap-southeast-1), running around the clock:
 
-Check **Billing → Free tier** for what your account actually includes; AWS
-changed the terms in 2025.
+| | per month |
+|---|---|
+| t3.micro, 730 h | ~$9.60 |
+| 30 GB gp3 EBS | ~$2.90 |
+| Elastic IP (public IPv4) | ~$3.65 |
+| Weekly EBS snapshots, 4 kept | ~$0.40 |
+| Cloudflare, Neon, ghcr.io, CloudWatch alarms, AWS Budgets | $0 |
+| **Total** | **~$16.60** |
+
+Plus the domain itself. A t4g.micro (ARM) and a 1-year Savings Plan bring it
+to about $12. Check **Billing → Free tier** for credits your account still
+has. An AWS Budgets alert at $20/month emails before anything surprising.
 
 ---
 
 ## First-time setup
 
-### 1. DuckDNS
-
-Sign in at [duckdns.org](https://www.duckdns.org) with Google, create a
-subdomain, and copy the token from the top of the page. Free, no card.
-
-This is what keeps the URL stable: EC2 assigns a new public IP on every start,
-and a boot script tells DuckDNS about it.
-
-### 2. Launch the instance
+### 1. Launch the instance
 
 Region **ap-southeast-1 (Singapore)** — the same region as the Neon database,
 which keeps query round-trips in single digits of milliseconds.
@@ -47,18 +44,60 @@ which keeps query round-trips in single digits of milliseconds.
 Inbound rules: **SSH 22 from My IP**, **HTTP 80** and **HTTPS 443** from
 anywhere. Port 22 open to the world is brute-forced within hours.
 
+Then **EC2 → Elastic IPs → Allocate**, and associate it with the instance.
+The address never changes after that, through stops, starts and reboots.
+
+### 2. DNS on Cloudflare
+
+Add the domain to Cloudflare (free plan) and switch the registrar's
+nameservers to the two Cloudflare assigns. Create:
+
+| Type | Name | Content | Proxy |
+|---|---|---|---|
+| A | `@` | the Elastic IP | DNS only (grey) for now |
+| A | `www` | the Elastic IP | DNS only (grey) for now |
+
+The proxy stays off until the certificate is issued in the next step.
+
 ### 3. Run the bootstrap
 
 ```bash
-ssh -i agromaster-key.pem ubuntu@<public-ip>
+ssh -i agromaster-key.pem ubuntu@<elastic-ip>
 git clone https://github.com/minidu10/cultivation-help-app.git
 cd cultivation-help-app
 bash deploy/bootstrap.sh
 ```
 
-It installs Docker, asks for your credentials, writes `.env`, issues the TLS
-certificate, pulls the images CI published and installs the boot service.
-Two to three minutes. Re-running it is safe.
+It installs Docker, asks for the domain and your credentials, writes `.env`,
+checks that the domain points at this instance, issues the TLS certificate
+for the domain and `www`, pulls the images CI published and installs the boot
+service. Two to three minutes. Re-running it is safe.
+
+### 4. Turn on Cloudflare
+
+For both records, switch the proxy on (orange cloud). Under **SSL/TLS**, set
+the mode to **Full (strict)**.
+
+Leave **Always Use HTTPS** off. nginx already redirects HTTP to HTTPS, except
+for `/.well-known/acme-challenge/`, which certificate renewal needs to reach
+over plain HTTP.
+
+Behind the proxy every request comes from a Cloudflare address. nginx
+restores the visitor's real address from `CF-Connecting-IP`, trusted only from
+[Cloudflare's ranges](https://www.cloudflare.com/ips/)
+(`frontend-web/cloudflare-realip.conf`), so the backend's per-IP rate limit
+still works.
+
+### 5. Google sign-in
+
+Add `https://agromaster.tech` and `https://www.agromaster.tech` to
+**Authorised JavaScript origins** on your OAuth client, alongside the
+localhost entry. Without them the button fails in production.
+
+### 6. GitHub secret for deploys
+
+Set `EC2_HOST` to the **Elastic IP**, not the domain: the domain resolves to
+Cloudflare, which does not carry SSH.
 
 ### What actually gets installed
 
@@ -74,32 +113,42 @@ No Java, no Maven, no Node, no JDK. GitHub Actions builds the images and
 publishes them to ghcr.io; this machine only pulls. You can confirm it
 afterwards — `which java mvn node` finds nothing.
 
-### 4. Google sign-in
+---
 
-Add `https://<your-subdomain>.duckdns.org` to **Authorised JavaScript origins**
-on your OAuth client, alongside the localhost entry. Without it the button
-fails in production exactly as it did locally.
+## Keeping it running
+
+Set up once in AWS, all free or close to it:
+
+| | |
+|---|---|
+| CloudWatch alarm `agromaster-auto-recover` | moves the instance to healthy hardware if the AWS host fails |
+| CloudWatch alarm `agromaster-auto-reboot` | reboots if the OS stops answering status checks for 3 minutes |
+| Data Lifecycle Manager policy | snapshots the disk every Saturday, keeps the last 4 |
+| AWS Budgets `agromaster-monthly` | emails at 80% and 100% of $20/month |
+
+Certificates renew on their own: certbot's systemd timer checks twice a day
+and renews through nginx's webroot, then reloads nginx. The boot service also
+runs a renewal on every start, which covers an instance that was off for
+months.
+
+After a reboot everything comes back by itself within about 90 seconds: the
+containers start from the images already on disk (pulling newer ones if CI
+published any), and the certificate is checked.
 
 ---
 
-## Showing it to someone
+## The old DuckDNS address
 
-**Start** — EC2 → Instances → select → *Instance state* → **Start instance**.
+Mobile builds made before the move have `https://agromaster.duckdns.org/api`
+baked in. To keep them working, `.env` on the server sets
+`LEGACY_DOMAIN=agromaster.duckdns.org`. nginx then also answers that name,
+with its own certificate: `/api` is served as usual and everything else
+redirects to `https://agromaster.tech`. If the variable is blank or the
+certificate is missing, nginx simply leaves that name out.
 
-Wait about **90 seconds**. Everything is automatic: DNS is updated, containers
-start, the certificate is checked.
-
-**Check** — open `https://<your-subdomain>.duckdns.org` and confirm:
-
-- the page loads with a valid certificate
-- you can log in
-- the dashboard shows crops and the profit chart
-- the AI advisor answers a question
-
-**Stop afterwards** — *Instance state* → **Stop instance**. Billing for compute
-stops; the disk and your data are untouched.
-
-Nothing needs to be typed on the server for any of this.
+The DuckDNS record already points at the Elastic IP and needs no further
+updates. Once no one runs the old APK any more, remove `LEGACY_DOMAIN` and
+delete the certificate with `sudo certbot delete --cert-name agromaster.duckdns.org`.
 
 ---
 
@@ -115,10 +164,12 @@ docker compose logs backend --tail 50
 
 | Symptom | Cause |
 |---|---|
-| Site unreachable, instance running | DNS not updated — `sudo bash deploy/update-dns.sh` |
-| Certificate warning | Expired while powered off; `sudo certbot renew --webroot -w /var/www/certbot` then reload |
+| Cloudflare error 521/522 | nginx not running or ports closed — `docker compose ps`, check the security group |
+| Cloudflare error 526 | Origin certificate invalid or expired — `sudo certbot renew --webroot -w /var/www/certbot`, then reload nginx |
+| Certificate warning with the proxy off | Same as 526 |
 | Backend unhealthy | Usually Neon credentials — `docker compose logs backend \| grep -i password` |
 | Google button missing | `GOOGLE_CLIENT_ID` empty in `.env` |
+| Everyone rate-limited together | Cloudflare published new IP ranges — update `cloudflare-realip.conf` |
 
 Give it a minute before concluding something is broken: the backend takes
 roughly 30 seconds to become healthy, and its healthcheck allows for that.
@@ -127,29 +178,16 @@ roughly 30 seconds to become healthy, and its healthcheck allows for that.
 
 ## Updating the deployed app
 
+Merging to `main` deploys: CI builds the images, then SSHes in and runs
+`git pull`, `docker compose pull` and `docker compose up -d`. To do the same
+by hand:
+
 ```bash
 cd ~/cultivation-help-app
 git pull
-docker compose up -d --build
-```
-
-Only this needs `--build`. Boot deliberately does not, so a power-on is
-90 seconds rather than five minutes.
-
----
-
-## Moving to a real domain
-
-Point an A record at the instance's current IP, then:
-
-```bash
-sudo certbot certonly --standalone -d yourdomain.com   # stop the frontend first
-sed -i 's/^DOMAIN=.*/DOMAIN=yourdomain.com/' .env
+docker compose pull
 docker compose up -d
 ```
 
-Add the new origin to Google OAuth as well.
-
-With an IP that changes on every start, a purchased domain needs the same
-dynamic update DuckDNS is doing — keep DuckDNS as a CNAME target, or use a DNS
-provider with an API and adapt `deploy/update-dns.sh`.
+Every image is also tagged with its commit, so rolling back is
+`IMAGE_TAG=<sha> docker compose up -d`.

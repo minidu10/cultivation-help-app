@@ -1,7 +1,7 @@
 /// Build-time configuration, set with --dart-define.
 ///
 ///   flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8080/api
-///   flutter build apk --dart-define=API_BASE_URL=https://agromaster.duckdns.org/api
+///   flutter build apk --dart-define=API_BASE_URL=https://agromaster.tech/api
 ///
 /// The default is the local backend as the Android emulator sees it (10.0.2.2
 /// is the host machine), so `flutter run` works against `docker compose up`

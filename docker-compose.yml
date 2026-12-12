@@ -169,6 +169,9 @@ services:
     logging: *default-logging
     mem_limit: 96m
     environment:
+      # The previous domain, still answered for mobile builds that call it.
+      # Blank, or without a certificate on the host, it is simply not served.
+      LEGACY_DOMAIN: ${LEGACY_DOMAIN:-}
       # Substituted into nginx.conf.template at container start. A forgotten
       # DOMAIN is caught immediately: nginx looks for a certificate under
       # /etc/letsencrypt/live/localhost/ and refuses to start without one.
