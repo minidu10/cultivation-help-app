@@ -43,7 +43,8 @@ The parts of this build that were not obvious, and why they were done that way:
 | **Crop doctor keeps a thumbnail, not the photo** | Uploads are typed by their file header, refused by pixel count before any pixel is decoded, and re-encoded, which strips EXIF and GPS. The model gets a 1024 px copy; only a 320 px thumbnail is stored, in its own table so history lists never load image bytes |
 | **Push over FCM HTTP v1, not the Firebase Admin SDK** | An OAuth token from google-auth-library and one REST call per message keep the backend inside its 640 MB memory limit. Tokens FCM reports as gone are deleted |
 | **Weather cached, alerts off the critical path** | Geocoding is cached for 24 hours, current weather for 10 minutes and forecasts for 30. Alerts are their own endpoint, so a slow weather API never holds up the dashboard figures |
-| **Rate limits keyed on the real client IP** | The limiter reads the `X-Real-IP` nginx sets, not the first `X-Forwarded-For` entry, which any client can forge. AI calls are also limited per farmer, since each one is billed |
+| **Rate limits keyed on the real client IP** | The limiter reads the `X-Real-IP` nginx sets, not the first `X-Forwarded-For` entry, which any client can forge. Behind Cloudflare, nginx restores the visitor's address from `CF-Connecting-IP`, trusted only from Cloudflare's own ranges. AI calls are also limited per farmer, since each one is billed |
+| **Outside sign-ins link only verified emails** | Google and WSO2 sign-in tokens are checked against the provider's published keys, issuer, audience and expiry. A token whose email matches an existing account links to it only if the provider marks the email verified; otherwise anyone able to create an account there could claim someone else's farm |
 | **One daily reminder digest, not one email per task** | Per-reminder mail floods the inbox on a busy week and trains people to ignore it. A unique constraint on `(reminder_id, lead_days)` makes duplicate sends impossible at the database level |
 | **One compose file for both environments** | `COMPOSE_PROFILES` decides which services start, so the deploy command is identical locally and in production and the two cannot drift |
 | **6-digit codes, attempt-limited** | A million possibilities is brute-forceable, so codes expire in 10 minutes, die after 5 wrong guesses and are single-use — enforced in the database, not in job logic |
@@ -65,6 +66,7 @@ The parts of this build that were not obvious, and why they were done that way:
 - **Push Notifications** — Optional. The daily reminder digest arrives on the phone, and tapping it opens the crop
 - **Verified Accounts** — Registration and password reset are confirmed by a 6-digit code emailed to the address, so every account has a reachable inbox
 - **Google Sign-In** — One-tap account creation with a Google account; the address is already proven, so no code is needed
+- **WSO2 Sign-In** — Sign in through a self-hosted WSO2 Identity Server over OpenID Connect, the way an organisation would plug in its own login
 - **Reminder Digests** — One email a day at 7:00 AM listing tasks due tomorrow and the day after, with weather warnings, never one message per task. Farmers switch it off in Settings
 - **Account Control** — Change your password or delete your account from the app's Settings
 
@@ -77,6 +79,7 @@ The parts of this build that were not obvious, and why they were done that way:
 | Frontend | React 19, Vite, React Router, Recharts, Nginx |
 | Mobile | Flutter 3.41, Riverpod, go_router, Dio, fl_chart, Firebase Cloud Messaging |
 | Backend | Spring Boot 4, Spring Security, Flyway, JWT, Caffeine, Java 17 |
+| Identity | Email + password, Google Sign-In, WSO2 Identity Server 7.3 (OpenID Connect, `@asgardeo/react`) |
 | AI Service | FastAPI, Python 3.12, OpenAI-compatible API (chat and vision) |
 | Database | PostgreSQL (Neon) |
 | Testing | JUnit 5 and Testcontainers, JaCoCo · Vitest, Testing Library, MSW · pytest, ruff · flutter test |
@@ -92,6 +95,9 @@ The parts of this build that were not obvious, and why they were done that way:
                Browser               Android app (Flutter)
                   │  HTTPS                │  HTTPS
                   └──────────┬────────────┘
+                             ▼
+                 Cloudflare (DNS, proxy, DDoS)
+                             │  agromaster.tech
                              ▼
            ┌─────────────────────────────────┐
            │  Nginx   80 → redirect, 443 TLS │   the only public entry
@@ -113,6 +119,10 @@ The parts of this build that were not obvious, and why they were done that way:
 
   Neither the backend nor the AI service is reachable from the internet;
   both bind to loopback and are reached only through Nginx.
+
+  WSO2 sign-in:  browser ──► auth.agromaster.tech (WSO2 IS 7.3, separate server,
+                 also behind Cloudflare) ──► ID token ──► POST /api/auth/wso2
+                 Spring Boot checks it against IS's published keys (JWKS).
 ```
 
 ---
@@ -302,6 +312,60 @@ No client secret is needed. The browser obtains an ID token and the backend veri
 
 The Android app needs its own OAuth client as well; see [mobile-app/README.md](mobile-app/README.md#google-sign-in-setup).
 
+### WSO2 Sign-In setup
+
+Optional, like Google: the **Sign in with WSO2** button hides itself until both
+`WSO2_BASE_URL` and `WSO2_CLIENT_ID` are set.
+
+**How it works.** The browser signs in at WSO2 Identity Server and comes back to
+`/login` with an ID token. React posts it to `POST /api/auth/wso2`; the backend
+checks the signature against IS's JWKS, the issuer, the audience and the expiry,
+then issues normal AgroMaster tokens. Nothing else in the app changes. The
+`@asgardeo/react` SDK loads in its own chunk, only when WSO2 is configured.
+
+<img src="docs/images/screenshots/wso2-login.png" alt="AgroMaster login page with Sign in with Google and Sign in with WSO2 buttons" width="420">
+
+**In the IS console** (`https://<is-host>/console`):
+
+1. **Applications → New Application → Single-Page Application**, named `AgroMaster`.
+2. **Protocol** tab — authorized redirect URLs and allowed origins for every
+   address the site is opened on:
+
+   | | Redirect URL | Allowed origin |
+   |---|---|---|
+   | Local | `http://localhost:5173/login` | `http://localhost:5173` |
+   | Production | `https://yourdomain.com/login` (and `www.`) | `https://yourdomain.com` (and `www.`) |
+
+3. **User Attributes** tab — share **Email**, **First Name** and **Last Name**.
+   Without the email, sign-in fails with "Your WSO2 account has no email".
+4. Copy the **Client ID** into `.env` and restart the backend and frontend:
+
+   ```env
+   WSO2_BASE_URL=https://auth.yourdomain.com
+   WSO2_CLIENT_ID=<client id from the Protocol tab>
+   ```
+
+**Account linking.** A WSO2 user whose email has no AgroMaster account gets a
+new one. If the email already has an account, the two are linked only when IS
+marks the email verified; otherwise the user is told to sign in with their
+password. Users created by an admin in the console are not verified, so test
+with an email that has no AgroMaster account yet.
+
+**Running IS in production.** IS needs about 2 GB of memory, more than the app
+server has, so it runs on its own server (WSO2 IS 7.3 in Docker, behind
+Cloudflare at `auth.agromaster.tech`). Two settings in IS's `deployment.toml`
+matter:
+
+- `[server] hostname` set to the public name and
+  `[transport.https.properties] proxyPort = 443`, so the issuer in every token is
+  `https://auth.yourdomain.com/oauth2/token`, which is what the backend checks.
+- a **new signing key** in place of the sample `wso2carbon` key every IS
+  download ships with; tokens signed with that one could be forged by anyone.
+
+For a laptop-only test, IS runs with `docker run -p 9443:9443 wso2/wso2is:7.3.0`.
+Its certificate is self-signed, so the backend needs a trust store containing it
+(`-Djavax.net.ssl.trustStore=...`); a server behind Cloudflare does not.
+
 ### Inspecting the database
 
 Connect any client (pgAdmin, DBeaver) to `localhost:5434`, database `cultivation`, user/password `postgres`. `scripts/analysis-queries.sql` has ready-made queries for profit per crop, spend by category, monthly burn and revenue per acre.
@@ -486,6 +550,7 @@ All configuration lives in the root `.env`. The frontend has no environment file
 | `WSO2_CLIENT_ID` | No | Client ID of the Single-Page Application registered in the IS console |
 | `WSO2_ISSUER` / `WSO2_JWKS_URI` | No | Only when they differ from `{WSO2_BASE_URL}/oauth2/token` and `{WSO2_BASE_URL}/oauth2/jwks` |
 | `DOMAIN` | prod | Domain nginx serves and finds TLS certificates under |
+| `LEGACY_DOMAIN` | No | An old domain still answered for app builds that call it: `/api` is served, everything else redirects to `DOMAIN`. Skipped when blank or when its certificate is missing |
 | `HOST_BIND` | No | `0.0.0.0` locally; `127.0.0.1` in production so only nginx is public |
 | `SWAGGER_ENABLED` | No | `false` in production - it publishes the whole API map |
 | `RATE_LIMIT_ENABLED` | No | Per-IP limits on `/api/auth/**` and `/api/weather/**`, per-farmer limits on AI. Leave on |
@@ -507,9 +572,11 @@ All configuration lives in the root `.env`. The frontend has no environment file
 - Use a strong random `JWT_SECRET` (32+ characters); the backend refuses to start without one
 - In production set `HOST_BIND=127.0.0.1` and leave `SWAGGER_ENABLED=false`, so nginx is the only way in
 - Allow SSH (port 22) only from your own IP in the EC2 security group; only 80 and 443 are open to everyone
+- Set Cloudflare's SSL/TLS mode to **Full (strict)**, and leave "Always Use HTTPS" off so certificate renewal can reach nginx over HTTP
+- On the WSO2 server, replace the default `admin`/`admin` login and the sample signing key before it is reachable
 - Connect to Neon with `sslmode=require`
 - Rotate API keys, the database password and the Firebase service account key periodically
-- TLS certificates renew themselves on boot (see TLS renewal above)
+- TLS certificates renew themselves (certbot's timer while running, and on every boot; see TLS renewal above)
 
 ---
 
