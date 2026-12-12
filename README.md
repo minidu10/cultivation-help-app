@@ -486,6 +486,9 @@ All configuration lives in the root `.env`. The frontend has no environment file
 | `MAIL_FROM` | No | Sender shown on every email |
 | `GOOGLE_CLIENT_ID` | No | OAuth Web client id. Blank hides the Google button |
 | `GOOGLE_MOBILE_CLIENT_IDS` | No | Android/iOS client ids, comma-separated, also accepted as token audiences |
+| `WSO2_BASE_URL` | No | WSO2 Identity Server base URL, e.g. `https://auth.example.com`. Blank, or a blank `WSO2_CLIENT_ID`, hides the WSO2 button. Also added to the site's CSP |
+| `WSO2_CLIENT_ID` | No | Client ID of the Single-Page Application registered in the IS console |
+| `WSO2_ISSUER` / `WSO2_JWKS_URI` | No | Only when they differ from `{WSO2_BASE_URL}/oauth2/token` and `{WSO2_BASE_URL}/oauth2/jwks` |
 | `DOMAIN` | prod | Domain nginx serves and finds TLS certificates under |
 | `HOST_BIND` | No | `0.0.0.0` locally; `127.0.0.1` in production so only nginx is public |
 | `SWAGGER_ENABLED` | No | `false` in production - it publishes the whole API map |

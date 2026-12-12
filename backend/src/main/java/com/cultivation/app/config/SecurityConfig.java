@@ -57,6 +57,7 @@ public class SecurityConfig {
                 .requestMatchers("/api/auth/reset-password").permitAll()
                 .requestMatchers("/api/auth/config").permitAll()
                 .requestMatchers("/api/auth/google").permitAll()
+                .requestMatchers("/api/auth/wso2").permitAll()
                 // The refresh token is the credential here, not a JWT: these
                 // are exactly the calls made once the access token has expired.
                 .requestMatchers("/api/auth/refresh").permitAll()
