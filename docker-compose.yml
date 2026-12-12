@@ -123,6 +123,10 @@ services:
       MAIL_FROM: ${MAIL_FROM:-AgroMaster <agromaster026@gmail.com>}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_MOBILE_CLIENT_IDS: ${GOOGLE_MOBILE_CLIENT_IDS:-}
+      WSO2_BASE_URL: ${WSO2_BASE_URL:-}
+      WSO2_CLIENT_ID: ${WSO2_CLIENT_ID:-}
+      WSO2_ISSUER: ${WSO2_ISSUER:-}
+      WSO2_JWKS_URI: ${WSO2_JWKS_URI:-}
       REMINDER_CRON: ${REMINDER_CRON:-0 0 7 * * *}
       REMINDER_LEAD_DAYS: ${REMINDER_LEAD_DAYS:-2,1}
       REMINDER_EMAIL_ENABLED: ${REMINDER_EMAIL_ENABLED:-true}
@@ -176,6 +180,9 @@ services:
       # DOMAIN is caught immediately: nginx looks for a certificate under
       # /etc/letsencrypt/live/localhost/ and refuses to start without one.
       DOMAIN: ${DOMAIN:-localhost}
+      # Allowed in the Content-Security-Policy so the browser may fetch WSO2
+      # sign-in tokens from it. Blank when WSO2 sign-in is off.
+      WSO2_BASE_URL: ${WSO2_BASE_URL:-}
     healthcheck:
       # 127.0.0.1, not localhost: busybox resolves localhost to ::1 and nginx
       # only listens on IPv4. Port 80 just redirects, so check the HTTPS site;

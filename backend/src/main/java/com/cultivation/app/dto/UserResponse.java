@@ -14,7 +14,7 @@ public class UserResponse {
     private Boolean reminderEmailsEnabled;
     private LocalDateTime createdAt;
 
-    /** LOCAL or GOOGLE: how the account was first created. */
+    /** LOCAL, GOOGLE or WSO2: how the account was first created. */
     private String authProvider;
 
     /**

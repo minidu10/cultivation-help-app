@@ -1,8 +1,11 @@
 package com.cultivation.app;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.test.context.TestPropertySource;
@@ -33,6 +36,17 @@ class PublicEndpointsIntegrationTest extends IntegrationTest {
     @Test
     void weatherWithoutAKeyIs503Not500() throws Exception {
         mockMvc.perform(get("/api/weather/current").param("lat", "7.94").param("lon", "81.0"))
+            .andExpect(status().isServiceUnavailable());
+    }
+
+    /** WSO2 settings are blank in tests: the button hides, and the endpoint says why. */
+    @Test
+    void wso2IsOffUntilConfigured() throws Exception {
+        mockMvc.perform(get("/api/auth/config"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.wso2Enabled").value(false))
+            .andExpect(jsonPath("$.wso2BaseUrl").value(""));
+        perform(post("/api/auth/wso2"), Map.of("idToken", "a.b.c"), null)
             .andExpect(status().isServiceUnavailable());
     }
 

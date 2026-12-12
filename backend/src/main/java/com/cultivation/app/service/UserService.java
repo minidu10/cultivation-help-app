@@ -92,12 +92,14 @@ public class UserService {
         User user = userRepository.findByEmail(request.getEmail().trim().toLowerCase())
                 .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "Invalid email or password"));
 
-        // Google-only accounts have no password at all. Saying so plainly is
-        // fine here: the caller already proved they know a registered email,
-        // and the alternative is an NPE inside the encoder.
+        // Google- and WSO2-only accounts have no password at all. Saying so
+        // plainly is fine here: the caller already proved they know a
+        // registered email, and the alternative is an NPE inside the encoder.
         if (user.getPassword() == null) {
+            String provider = user.getGoogleId() != null ? "Google" : "WSO2";
             throw new ApiException(HttpStatus.UNAUTHORIZED,
-                "This account uses Google Sign-In. Use the Google button, or reset your password to set one.");
+                "This account uses " + provider + " sign-in. Use the " + provider
+                + " button, or reset your password to set one.");
         }
 
         if (!passwordEncoder.matches(request.getPassword(), user.getPassword())) {
@@ -170,10 +172,17 @@ public class UserService {
         } else if (googleCredential != null && !googleCredential.isBlank()) {
             googleAuthService.verifyOwnership(user, googleCredential);
         } else {
-            throw new ApiException(HttpStatus.BAD_REQUEST,
-                user.getPassword() == null
-                    ? "Confirm with Google to delete your account"
-                    : "Enter your password to delete your account");
+            String message;
+            if (user.getPassword() != null) {
+                message = "Enter your password to delete your account";
+            } else if (user.getGoogleId() != null) {
+                message = "Confirm with Google to delete your account";
+            } else {
+                // A WSO2-only account has nothing to confirm with yet.
+                message = "This account has no password yet. Use Forgot password to set one, "
+                    + "then delete your account.";
+            }
+            throw new ApiException(HttpStatus.BAD_REQUEST, message);
         }
 
         accountDeletionService.deleteEverything(user);

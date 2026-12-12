@@ -1,6 +1,7 @@
 # Rendered at container start by the nginx image's envsubst, which substitutes
-# ${DOMAIN} from the environment. NGINX_ENVSUBST_FILTER=DOMAIN is set in the
-# Dockerfile so nginx's own $host, $uri and $upstream are left untouched.
+# ${DOMAIN} and ${WSO2_BASE_URL} from the environment. NGINX_ENVSUBST_FILTER in
+# the Dockerfile limits it to those, so nginx's own $host, $uri and $upstream
+# are left untouched.
 
 server {
     listen 80;
@@ -53,6 +54,9 @@ server {
         image/svg+xml;
 
     # ---- Security headers --------------------------------------------------
+    # WSO2 Identity Server, which the browser calls for its sign-in tokens.
+    # The CSP's connect-src names it; blank leaves the policy as it was.
+    set $wso2_origin "${WSO2_BASE_URL}";
     include /etc/nginx/security-headers.conf;
 
     resolver 127.0.0.11 valid=10s;

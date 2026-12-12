@@ -24,7 +24,7 @@ public class User {
     @Column(nullable = false, unique = true, length = 100)
     private String email;
 
-    /** Null for accounts created through Google that never set a password. */
+    /** Null for accounts created through Google or WSO2 that never set a password. */
     @Column
     private String password;
 
@@ -44,13 +44,17 @@ public class User {
     @Column(name = "password_changed_at")
     private LocalDateTime passwordChangedAt;
 
-    /** LOCAL or GOOGLE - how the account was first created. */
+    /** LOCAL, GOOGLE or WSO2 - how the account was first created. */
     @Column(name = "auth_provider", nullable = false, length = 20)
     private String authProvider = "LOCAL";
 
     /** Google's stable subject claim. Null for email/password accounts. */
     @Column(name = "google_id", length = 64)
     private String googleId;
+
+    /** WSO2 Identity Server's stable subject claim. Null unless WSO2 was used. */
+    @Column(name = "wso2_id", length = 255)
+    private String wso2Id;
 
     /** Opt-out for the daily reminder digest, controlled from Settings. */
     @Column(name = "reminder_emails_enabled", nullable = false)
@@ -101,6 +105,9 @@ public class User {
 
     public String getGoogleId() { return googleId; }
     public void setGoogleId(String googleId) { this.googleId = googleId; }
+
+    public String getWso2Id() { return wso2Id; }
+    public void setWso2Id(String wso2Id) { this.wso2Id = wso2Id; }
 
     public Boolean getReminderEmailsEnabled() { return reminderEmailsEnabled; }
     public void setReminderEmailsEnabled(Boolean reminderEmailsEnabled) { this.reminderEmailsEnabled = reminderEmailsEnabled; }
