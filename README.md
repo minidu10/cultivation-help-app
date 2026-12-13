@@ -407,11 +407,16 @@ cd ai-service && pip install -r requirements-dev.txt && ruff check . && pytest
 
 # Mobile
 cd mobile-app && flutter analyze && flutter test
+
+# End-to-end (needs the backend running; see qa/README.md)
+cd qa/e2e && npm ci && npx playwright install chromium && npm test
 ```
 
 The backend integration tests run the real Flyway migrations on a Testcontainers Postgres, with the AI service, OpenWeather and FCM stubbed. They cover sign-up with emailed codes, refresh-token rotation and reuse detection, one farmer being unable to read or change another's crops, profit and loss figures, validation errors, rate limiting, digest de-duplication, weather alerts, crop doctor uploads, offline replays, push registration and account deletion. The weather rules and photo processing have their own unit tests.
 
 The web suite covers the session and token refresh, the dashboard, expense editing, weather alerts and the crop doctor. The mobile suite runs the refresh logic against a fake backend that, like the real one, accepts each refresh token once, and covers sign-in, sign-up, crops, the dashboard, weather alerts, the crop doctor, the offline outbox and push registration.
+
+**QA.** [`qa/`](qa/README.md) holds the system-level testing: a [test plan](qa/docs/test-plan.md), [test cases](qa/docs/test-cases.md), [bug reports](qa/docs/bug-reports/README.md), and a Playwright suite (TypeScript, Page Object Model) that drives the built web app against a real backend, Postgres and Mailpit. It covers sign-up with the emailed code, sessions, crops, expenses, harvests, the dashboard's profit figures, access control, accessibility (axe-core) and the AI advisor, on desktop and a phone profile, and runs in CI as the `E2E tests` job.
 
 ---
 

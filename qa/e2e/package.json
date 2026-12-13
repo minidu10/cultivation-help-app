@@ -1,0 +1,24 @@
+{
+  "name": "agromaster-e2e",
+  "private": true,
+  "version": "1.0.0",
+  "description": "End-to-end tests for AgroMaster, written with Playwright and the Page Object Model",
+  "type": "module",
+  "scripts": {
+    "test": "playwright test",
+    "test:headed": "playwright test --headed",
+    "test:ui": "playwright test --ui",
+    "test:smoke": "playwright test --grep @smoke",
+    "report": "playwright show-report",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.63.0",
+    "@types/node": "^22.0.0",
+    "typescript": "^5.9.0"
+  },
+  "overrides": {
+    "playwright-core": "$@playwright/test"
+  }
+}
