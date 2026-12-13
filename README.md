@@ -10,6 +10,11 @@ that matters: **did this crop actually make money?**
 
 **Live demo:** https://agromaster.tech
 
+> **The demo server is not always running.** If the site does not load,
+> [open an issue](https://github.com/minidu10/cultivation-help-app/issues/new?title=Please%20start%20the%20live%20demo)
+> to ask me to start it, and I will let you know when it is up.
+> The [screenshots](#screenshots) below show the app in the meantime.
+
 **Documentation:** [Deployment runbook](docs/DEPLOYMENT.md) ·
 [Mobile app](mobile-app/README.md) · [Technical Overview](docs/AgroMaster-Technical-Overview.pdf)
 (v2.0 — how the whole system works and why, web and mobile) ·
