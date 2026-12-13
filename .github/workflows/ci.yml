@@ -142,6 +142,97 @@ jobs:
           name: agromaster-android
           path: mobile-app/build/app/outputs/flutter-apk/app-release.apk
 
+  # The QA suite in qa/e2e: Playwright drives the built web app against a real
+  # backend, Postgres and Mailpit. Report: the e2e-report artifact.
+  e2e:
+    name: E2E tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: cultivation
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d cultivation"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+      # Catches the verification emails; the tests read the codes from its API.
+      mailpit:
+        image: axllent/mailpit
+        ports: ['1025:1025', '8025:8025']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - name: Build backend
+        working-directory: backend
+        run: ./mvnw -B --no-transfer-progress package -DskipTests
+      - name: Start backend
+        working-directory: backend
+        env:
+          SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:5432/cultivation
+          SPRING_DATASOURCE_USERNAME: postgres
+          SPRING_DATASOURCE_PASSWORD: postgres
+          APP_JWT_SECRET: ci-e2e-only-secret-of-at-least-32-characters
+          MAIL_HOST: localhost
+          MAIL_PORT: '1025'
+          # Every test registers its own account from the same IP, which the
+          # per-IP limits would stop. RateLimitIntegrationTest covers them.
+          RATE_LIMIT_ENABLED: 'false'
+          # Not running: the tests stub the AI endpoints in the browser.
+          AI_SERVICE_URL: http://localhost:8000
+          TZ: Asia/Colombo
+        run: |
+          nohup java -jar target/*.jar > backend.log 2>&1 &
+          for i in $(seq 1 60); do
+            curl -sf http://localhost:8080/api/health && exit 0
+            sleep 2
+          done
+          cat backend.log
+          exit 1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            frontend-web/package-lock.json
+            qa/e2e/package-lock.json
+      - name: Install web app
+        working-directory: frontend-web
+        run: npm ci
+      - name: Install test suite
+        working-directory: qa/e2e
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Type-check tests
+        working-directory: qa/e2e
+        run: npx tsc --noEmit
+      - name: Run E2E tests
+        working-directory: qa/e2e
+        run: npx playwright test
+      - name: Upload test report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-report
+          path: |
+            qa/e2e/playwright-report
+            qa/e2e/test-results
+          retention-days: 14
+      - name: Upload backend log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-backend-log
+          path: backend/backend.log
+
   images:
     name: Publish images
     needs: [backend, frontend, ai-service]
